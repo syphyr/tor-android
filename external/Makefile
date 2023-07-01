@@ -284,6 +284,8 @@ tor/Makefile: tor/configure.ac tor/Makefile.am openssl-build-stamp libevent-buil
 				--disable-manpage \
 				--disable-html-manual \
 				--disable-system-torrc \
+				--disable-seccomp \
+				--disable-libscrypt \
 				--disable-unittests \
 				--disable-systemd \
 				--prefix=$(EXTERNAL_ROOT)
