@@ -2,8 +2,8 @@ import com.android.build.api.dsl.LibraryExtension
 
 private val mavenUserName = providers.gradleProperty("mavenUserName").orNull
 private val mavenPassword = providers.gradleProperty("mavenPassword").orNull
-val versionCode : Int = 49182
-val versionName : String = "0.4.9.18.2"
+val versionCode : Int = 49180
+val versionName : String = "0.4.9.18"
 
 plugins {
     alias(libs.plugins.android.library)
