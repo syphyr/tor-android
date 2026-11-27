@@ -8,7 +8,7 @@ EXTERNAL_ROOT := $(shell pwd)
 
 DEBUG ?= 0
 
-export MAKEFLAGS += -j$(shell nproc)
+MAKE := make -j$(shell nproc)
 
 
 ifeq ($(APP_ABI), )
@@ -133,9 +133,9 @@ openssl/Makefile: openssl/Configure $(wildcard openssl/Configurations/*.*)
 
 openssl-build-stamp: openssl/Makefile
 ifeq ($(V), 0)
-	PATH=$(PATH) make --silent -C openssl install_dev DESTDIR=$(EXTERNAL_ROOT) ECHO=':'
+	PATH=$(PATH) $(MAKE) --silent -C openssl install_dev DESTDIR=$(EXTERNAL_ROOT) ECHO=':'
 else
-	PATH=$(PATH) make -C openssl install_dev DESTDIR=$(EXTERNAL_ROOT)
+	PATH=$(PATH) $(MAKE) -C openssl install_dev DESTDIR=$(EXTERNAL_ROOT)
 endif
 	touch $@
 
@@ -143,8 +143,8 @@ openssl-clean:
 	-rm openssl-build-stamp
 	-rm lib/libcrypto.a
 	-rm lib/libssl.a
-	-make -C openssl uninstall_dev > /dev/null
-	-make -C openssl clean
+	-$(MAKE) -C openssl uninstall_dev > /dev/null
+	-$(MAKE) -C openssl clean
 	-cd openssl && \
 		git clean -fdx && \
 		git reset --hard && \
@@ -167,14 +167,14 @@ libevent/Makefile: libevent/Makefile.am libevent/configure.ac openssl-build-stam
 			        --prefix=/
 
 libevent-build-stamp: openssl-build-stamp libevent/Makefile
-	make -C libevent install DESTDIR=$(EXTERNAL_ROOT)
+	$(MAKE) -C libevent install DESTDIR=$(EXTERNAL_ROOT)
 	touch $@
 
 libevent-clean:
 	-rm -f lib/libevent.a
 	-rm -f libevent-build-stamp
-	-make -C libevent uninstall DESTDIR=$(EXTERNAL_ROOT)
-	-make -C libevent clean
+	-$(MAKE) -C libevent uninstall DESTDIR=$(EXTERNAL_ROOT)
+	-$(MAKE) -C libevent clean
 	-cd libevent && \
 		git clean -fdx && \
 		git reset --hard
@@ -221,12 +221,12 @@ zlib-build-stamp:
 	cd zlib && AR=$(NDK_TOOLCHAIN_BASE)/bin/llvm-ar CHOST=$(NDK_ABI) ./configure \
 		--static \
 		--prefix=$(EXTERNAL_ROOT)
-	make -C zlib install
+	$(MAKE) -C zlib install
 	touch $@
 
 zlib-clean:
-	-make -C zlib uninstall
-	-make -C zlib clean
+	-$(MAKE) -C zlib uninstall
+	-$(MAKE) -C zlib clean
 	-rm -f lib/libz.a
 	-rm -f lib/pkgconfig/zlib.pc
 	-rm -f include/zconf.h
@@ -242,10 +242,10 @@ zlib-clean:
 # zstd
 
 zstd-build-stamp:
-	make -C zstd/lib \
+	$(MAKE) -C zstd/lib \
 		PREFIX=$(EXTERNAL_ROOT) \
 		libzstd.a-mt
-	make -C zstd/lib \
+	$(MAKE) -C zstd/lib \
 		PREFIX=$(EXTERNAL_ROOT) \
 		libzstd.pc
 	test -d lib || mkdir lib
@@ -264,8 +264,8 @@ zstd-clean:
 	-rm -f lib/libzstd.a
 	-rm -f lib/pkgconfig/libzstd.pc
 	-rm -f zstd-build-stamp
-	-make -C zstd uninstall
-	-make -C zstd clean
+	-$(MAKE) -C zstd uninstall
+	-$(MAKE) -C zstd clean
 	-cd zstd && \
 		git clean -fdx && \
 		git reset --hard
@@ -304,7 +304,7 @@ tor/Makefile: tor/configure.ac tor/Makefile.am openssl-build-stamp libevent-buil
 	grep -E '^# *define +ENABLE_OPENSSL +1$$' tor/orconfig.h
 
 tor-build-stamp: tor/Makefile
-	make -C tor
+	$(MAKE) -C tor
 	touch $@
 
 tor: zlib-build-stamp lzma-build-stamp zstd-build-stamp libevent-build-stamp openssl-build-stamp tor-build-stamp
