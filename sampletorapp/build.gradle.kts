@@ -24,7 +24,7 @@ configure<ApplicationExtension> {
 }
 
 dependencies {
-    implementation(libs.tor.android)
+    implementation(project(":tor-android-binary"))
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.localbroadcast)
 }
