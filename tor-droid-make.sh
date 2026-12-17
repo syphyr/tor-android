@@ -2,23 +2,6 @@
 
 set -e
 
-
-# used to apply patches to tor in a reproducible way...
-restore_git_config()
-{
-  if [[ $had_email == yes ]]; then
-    git config --local user.email "$old_email"
-  else
-    git config --local --unset user.email 2>/dev/null || true
-  fi
-
-  if [[ $had_name == yes ]]; then
-    git config --local user.name "$old_name"
-  else
-    git config --local --unset user.name 2>/dev/null || true
-  fi
-}
-
 fetch_submodules()
 {
     # make external/tor something you have to add with git add -f
@@ -37,15 +20,7 @@ fetch_submodules()
     git submodule update --init --recursive
     echo "Applying Guardian Project's c-tor patchset from external/guardian-tor-patches..."
     cd external/tor
-    # for reproducible builds, apply git patches as the same username + email
-    old_email=$(git config --local --get user.email || true)
-    old_name=$(git config --local --get user.name || true)
-    had_email=$(git config --local --get user.email >/dev/null 2>&1 && echo yes || echo no)
-    had_name=$(git config --local --get user.name >/dev/null 2>&1 && echo yes || echo no)
-    git config --local user.email "tor-android@git"
-    git config --local user.name "tor-droid-make.sh"
     git am --committer-date-is-author-date --empty=keep ../guardian-tor-patches/*.patch
-    restore_git_config
     cd ../..
     echo "Guardian Project patches applied!"
 }
@@ -120,8 +95,115 @@ build_app()
         ./gradlew --warning-mode all tor-android-binary:assembleDebug
     else
         echo "Building release AAR"
-        ./gradlew --warning-mode all tor-android-binary:assembleRelease
+        ./gradlew --warning-mode all tor-android-binary:assembleRelease tor-android-binary:javadocJar tor-android-binary:sourcesJar
     fi
+}
+
+pom()
+{
+    artifact=$1
+    version=$2
+    cat > ${artifact}-${version}.pom <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <packaging>aar</packaging>
+  <groupId>info.guardianproject</groupId>
+  <artifactId>${artifact}</artifactId>
+  <version>${version}</version>
+  <name>tor-android</name>
+  <description>Tor as a native Android Service</description>
+  <url>https://gitweb.torproject.org/tor-android</url>
+  <inceptionYear>2018</inceptionYear>
+  <licenses>
+    <license>
+      <name>BSD-3-clause</name>
+      <url>https://github.com/guardianproject/tor-android/blob/master/LICENSE</url>
+      <distribution>repo</distribution>
+    </license>
+    <license>
+      <name>BSD-3-clause</name>
+      <url>https://gitweb.torproject.org/tor.git/tree/LICENSE</url>
+      <distribution>repo</distribution>
+    </license>
+    <license>
+      <name>BSD-3-clause</name>
+      <url>https://github.com/facebook/zstd/blob/dev/LICENSE</url>
+      <distribution>repo</distribution>
+    </license>
+    <license>
+      <name>BSD-3-clause</name>
+      <url>https://libevent.org/LICENSE.txt</url>
+      <distribution>repo</distribution>
+    </license>
+    <license>
+      <name>OpenSSL</name>
+      <url>http://www.openssl.org/source/license.html</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <id>torproject</id>
+      <name>Tor Project</name>
+      <email>torbrowser@torproject.org</email>
+    </developer>
+    <developer>
+      <id>guardianproject</id>
+      <name>Guardian Project</name>
+      <email>support@guardianproject.info</email>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:https://github.com/guardianproject/tor-android.git</connection>
+    <url>https://github.com/guardianproject/tor-android</url>
+  </scm>
+  <issueManagement>
+    <url>https://github.com/guardianproject/tor-android/issues</url>
+    <system>GitHub</system>
+  </issueManagement>
+</project>
+EOF
+}
+
+release()
+{
+    if [ -z "$force" ] && [ -n "$(git status --porcelain)" ]; then
+	printf '\nERROR: the git repo must be clean before building:\n\n'
+	git status
+	exit 1
+    fi
+
+    # tame the build log to fit into GitLab CI's 4MB limit
+    export V=0
+
+    #fetch_submodules clean
+    build_app release
+    artifact="tor-android"
+    # version must match getVersionNameFromGitTag() in tor-android-binary/build.gradle.kts
+    version=$(git describe --tags --always)
+    aar=${artifact}-${version}.aar
+    cd tor-android-binary/build/outputs/aar/
+    mv ../../libs/${artifact}-${version}-*.jar ./
+    mv *-release.aar $aar
+    pom $artifact $version
+    bundle $artifact $version
+}
+
+# https://help.sonatype.com/repomanager2/staging-releases/artifact-bundles
+bundle()
+{
+    artifact=$1
+    version=$2
+    echo "Looking for GPG keys to sign with:"
+    if gpg --list-secret-keys | grep -Eo '[0-9A-F]{40}'; then
+	for f in ${artifact}-*${version}*.*; do
+	    gpg --armor --detach-sign $f
+	done
+    fi
+    # TODO faketime, strip-deterministic, or some other way to set ZIP timestamps
+    jar -cvf bundle-${artifact}-${version}.jar ${artifact}-*${version}*.*
 }
 
 show_options()
@@ -131,11 +213,13 @@ show_options()
     echo "Commands:"
     echo "          fetch   Fetch git submodules"
     echo "          build   Build the project"
+    echo "          bundle  Make Maven artifact bundle JAR"
     echo ""
     echo "Options:"
     echo "          -a      ABI(s) to build (default: \"$default_abis\" (excludes \"x86\"))"
     echo "          -b      Build type, it can be release or debug (default: debug)"
     echo "          -c      Clean the repository (Used together with the fetch command)"
+    echo "          -f      Force clean all (Used together with the release command)"
     echo ""
     exit
 }
@@ -154,17 +238,20 @@ if [ -z "$option" ]; then
 fi
 shift
 
-while getopts "a:b:c" opts; do
+while getopts "a:b:cf" opts; do
     case $opts in
         a) abis=${OPTARG:-$abis} ;;
         b) build_type=${OPTARG:-$build_type} ;;
         c) clean=clean ;;
+        f) force=force ;;
         *) exit 1;;
     esac
 done
 
 case "$option" in
-    "fetch") fetch_submodules "$clean" ;;
-    "build") build_app "$build_type" ;;
+    "fetch") fetch_submodules $clean ;;
+    "build") build_app $build_type ;;
+    "bundle") bundle $1 $2 ;;
+    "release") release ;;
     *) show_options ;;
 esac

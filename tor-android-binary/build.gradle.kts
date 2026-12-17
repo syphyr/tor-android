@@ -81,8 +81,23 @@ dokka {
     }
 }
 
+tasks.register<Jar>("sourcesJar") {
+    description = "Create jar file with sources for this project"
+    archiveBaseName.set("tor-android-${getVersionNameFromGitTag().get()}")
+    archiveClassifier.set("sources")
+    from("src/main/java", "src/main/kotlin")
+}
+
 tasks.dokkaGeneratePublicationJavadoc.configure {
     outputDirectory.set(layout.buildDirectory.dir("dokka/javadoc"))
+}
+
+tasks.register<Jar>("javadocJar") {
+    description = "Create Javadoc file for TorService.java's documentation"
+    dependsOn(tasks.dokkaGeneratePublicationJavadoc)
+    archiveBaseName.set("tor-android-${getVersionNameFromGitTag().get()}")
+    archiveClassifier.set("javadoc")
+    from(tasks.dokkaGeneratePublicationJavadoc.flatMap { it.outputDirectory })
 }
 
 afterEvaluate {
